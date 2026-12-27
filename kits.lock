@@ -18,5 +18,5 @@
 # private venue-kit pin is gone: the scrubbed Rust crate no longer depends on it.
 # The pin is the commit the public repository starts from (its first and only commit on main).
 app-context-kit https://github.com/slash-builder/app-context-kit 4797e81d83b0c1ef6cd297c947751680f302c7bd public core
-# storage-kit is private for now, like app-context-kit; apps/notes_rust builds its Rust core against it (path dependency, so it is fetched, not tested here).
-storage-kit https://github.com/slash-builder/storage-kit 369ba2211ff37df083b3689db7d2d0c141dd7ab1 private app-dep
+# storage-kit is public (0.4.0: engine feature gate, no AWS/HTTP client by default); apps/notes_rust builds its Rust core against it.
+storage-kit https://github.com/slash-builder/storage-kit 15b9f6119be0d04ee6cf33831ae434c4df0bcf77 public app-dep

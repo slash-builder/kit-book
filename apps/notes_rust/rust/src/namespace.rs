@@ -2,12 +2,13 @@
 //! of the Storage Kit.
 //!
 //! ```text
-//! partition = BLAKE3("slash-builder/app-context-kit/storage-partition/v1\n<account>\n<app id>")[0..16]
+//! partition = PartitionId::for_household("slash-builder/app-context-kit/storage-partition/v2/<account>/<app id>")
+//!           = BLAKE3("household:slash-builder/app-context-kit/storage-partition/v2/<account>/<app id>")[0..16]
 //! ```
 //!
 //! * The domain string is fixed and versioned, so the same pair can never collide with a partition another subsystem derives,
 //!   and a future change bumps the version instead of silently re-homing everyone's data.
-//! * Newlines separate the parts. A validated app id and an account name (checked below) contain none.
+//! * Slashes separate the parts. A validated app id and an account name (checked below) contain none.
 //! * The account is in the key: two household members running this app get different partitions; two copies of the app for the
 //!   same account share one, which is what lets them sync by content address.
 //! * It is not access control: anyone who knows the two strings can compute the partition.
@@ -19,7 +20,7 @@ use storage_kit::PartitionId;
 
 use crate::error::{Error, Result};
 
-pub const PARTITION_DOMAIN: &str = "slash-builder/app-context-kit/storage-partition/v1";
+pub const PARTITION_DOMAIN: &str = "slash-builder/app-context-kit/storage-partition/v2";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Namespace {
@@ -27,11 +28,11 @@ pub struct Namespace {
     app_id: String,
 }
 
-/// A name that is safe to put between newlines: 1 to 64 characters, no control characters.
+/// A name that is safe to put between separators: 1 to 64 characters, no control characters or `/`.
 pub(crate) fn check_label(what: &str, s: &str) -> Result<()> {
-    if s.is_empty() || s.chars().count() > 64 || s.chars().any(char::is_control) {
+    if s.is_empty() || s.chars().count() > 64 || s.chars().any(|c| c.is_control() || c == '/') {
         return Err(Error::Invalid(format!(
-            "{what} must be 1 to 64 characters with no control characters"
+            "{what} must be 1 to 64 characters with no control characters or '/'"
         )));
     }
     Ok(())
@@ -55,11 +56,12 @@ impl Namespace {
         &self.app_id
     }
 
+    pub fn subject_id(&self) -> String {
+        format!("{PARTITION_DOMAIN}/{}/{}", self.account, self.app_id)
+    }
+
     pub fn partition(&self) -> PartitionId {
-        PartitionId::derive(&format!(
-            "{PARTITION_DOMAIN}\n{}\n{}",
-            self.account, self.app_id
-        ))
+        PartitionId::for_household(&self.subject_id())
     }
 }
 
@@ -102,17 +104,24 @@ mod tests {
     /// re-home every user's data, so it must fail a test.
     #[test]
     fn partition_derivation_is_pinned_and_matches_a_direct_blake3() {
-        let a = Namespace::new("00000000-0000-0000-0000-000000000001", "com.slashbuilder.demo.notepad").unwrap();
-        assert_eq!(a.partition().to_hex(), "b45a03ace6fb786076a9887d7608e90c");
-        let s = "slash-builder/app-context-kit/storage-partition/v1\n00000000-0000-0000-0000-000000000001\ncom.slashbuilder.demo.notepad";
+        let a = Namespace::new(
+            "00000000-0000-0000-0000-000000000001",
+            "com.slashbuilder.demo.notepad",
+        )
+        .unwrap();
+        let s = "household:slash-builder/app-context-kit/storage-partition/v2/00000000-0000-0000-0000-000000000001/com.slashbuilder.demo.notepad";
         let full = storage_kit::Hash::of(s.as_bytes());
         assert_eq!(a.partition().as_bytes(), &full.as_bytes()[..16]);
+        assert_eq!(a.partition().to_hex(), full.to_hex()[..32]);
     }
 
     #[test]
     fn accounts_that_would_break_the_separator_are_refused() {
-        for bad in ["", "a\nb", "tab\there", &"x".repeat(65)] {
-            assert!(Namespace::new(bad, "com.slashbuilder.demo.x").is_err(), "{bad:?}");
+        for bad in ["", "a\nb", "a/b", "tab\there", &"x".repeat(65)] {
+            assert!(
+                Namespace::new(bad, "com.slashbuilder.demo.x").is_err(),
+                "{bad:?}"
+            );
         }
     }
 }

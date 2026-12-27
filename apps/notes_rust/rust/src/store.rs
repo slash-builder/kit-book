@@ -19,8 +19,9 @@ use app_context_kit::AdoptedContext;
 use serde::{Deserialize, Serialize};
 use storage_kit::fragment::CHILD_REF_LEN;
 use storage_kit::{
-    build_fragment_tree, read_fragment_tree, ChunkingProfile, Hash, ImmutableStore, PartitionId,
-    PartitionStore, RootType,
+    build_fragment_tree, read_fragment_tree, ChunkingProfile, EncryptionMode, Hash, ImmutableStore,
+    PartitionId, PartitionSpec, PartitionStore, RetentionClass, RootType, StorageError, Subject,
+    SubjectKind,
 };
 
 use crate::error::{Error, Result};
@@ -227,7 +228,23 @@ impl NotesStore {
         check_label("device", device)?;
         let root = ctx.create_data_dir(BLOCKS_DIR)?;
         let partition = ns.partition();
-        let store = PartitionStore::open(&root, partition)?;
+        let store = match PartitionStore::open(&root, partition) {
+            Ok(s) => s,
+            Err(StorageError::PartitionNotProvisioned(_)) => PartitionStore::create(
+                &root,
+                partition,
+                PartitionSpec {
+                    subject: Subject {
+                        kind: SubjectKind::Household,
+                        id: ns.subject_id(),
+                    },
+                    retention_class: RetentionClass::Standard,
+                    encryption_mode: EncryptionMode::Plaintext,
+                    label: Some(format!("{}:{}", ns.account(), ns.app_id())),
+                },
+            )?,
+            Err(e) => return Err(e.into()),
+        };
         let heads_path = ctx.data_file(&heads_file_name(&partition))?;
         let conflicts_path = ctx.data_file(&conflicts_file_name(&partition))?;
         let heads = load_index(&heads_path)?;
@@ -427,9 +444,8 @@ impl NotesStore {
         at: i64,
         by: &str,
     ) -> Result<Hash> {
-        // `tree.root` is an `Address`, which the Storage Kit holds outside its freeze; `.hash` is the part it promises.
         let body = Body {
-            root: tree.root.hash,
+            root: tree.root,
             root_type: tree.root_type,
             depth: tree.depth,
             len: tree.uncompressed_len,
@@ -516,7 +532,7 @@ impl NotesStore {
             let cur = self.manifest(&h)?;
             if !cur.deleted
                 && cur.title == title
-                && cur.root == tree.root.hash.to_hex()
+                && cur.root == tree.root.to_hex()
                 && cur.len == tree.uncompressed_len
             {
                 return Ok(h);
