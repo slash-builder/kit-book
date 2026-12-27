@@ -28,8 +28,9 @@ flutter_rust_bridge = "=2.12.0"
 # The App Context Kit's Rust crate (crates.io package slashbuilder-app-context-kit, library app_context_kit): the adopt API
 # (ContextSnapshot, AppContext::adopt). The package is renamed back to its library name here so the source does not change.
 app-context-kit = { package = "slashbuilder-app-context-kit", path = "../../../.kits/app-context-kit/rust" }
-# The Storage Kit (private): PartitionStore, put/get, fragment trees. Its S3 and HTTP backends are always built (a Kit gap).
-storage-kit = { path = "../../../.kits/storage-kit" }
+# The Storage Kit (crates.io package slashbuilder-storage-kit, library storage_kit): PartitionStore, put/get, fragment trees.
+# Only the `engine` feature is needed here (no S3/HTTP cloud backends or namespace layer).
+storage-kit = { package = "slashbuilder-storage-kit", path = "../../../.kits/storage-kit", default-features = false, features = ["engine"] }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
